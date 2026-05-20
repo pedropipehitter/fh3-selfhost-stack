@@ -1,0 +1,26 @@
+# Monitoring: Dozzle for live container logs in the browser.
+# Single-host setup here. For multi-host, run a dozzle agent on each remote
+# host bound to its private network IP, and add the agents to DOZZLE_REMOTE_AGENT.
+
+name: monitoring
+
+networks:
+  traefik_net:
+    name: traefik_net
+    external: true
+
+services:
+
+  dozzle:
+    image: amir20/dozzle:latest
+    restart: unless-stopped
+    networks:
+      - traefik_net
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.dozzle.rule=Host(`logs.${DOMAIN_NAME}`)"
+      - "traefik.http.routers.dozzle.entrypoints=web"
+      - "traefik.http.services.dozzle.loadbalancer.server.port=8080"
+      - "com.centurylinklabs.watchtower.enable=true"

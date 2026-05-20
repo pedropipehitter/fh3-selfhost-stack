@@ -1,0 +1,43 @@
+# Workflow: Temporal for durable jobs, retries, and schedules that outlive
+# a single n8n execution. Backed by Postgres in the databases stack.
+# Memory hungry. Skip this stack on small VPS instances.
+
+name: workflow
+
+networks:
+  traefik_net:
+    name: traefik_net
+    external: true
+
+services:
+
+  temporal:
+    image: temporalio/auto-setup:1.24
+    restart: unless-stopped
+    environment:
+      - DB=postgres12
+      - DB_PORT=5432
+      - POSTGRES_USER=${POSTGRES_USER}
+      - POSTGRES_PWD=${POSTGRES_PASSWORD}
+      - POSTGRES_SEEDS=postgres
+    networks:
+      - traefik_net
+    labels:
+      - "com.centurylinklabs.watchtower.enable=true"
+
+  temporal-ui:
+    image: temporalio/ui:latest
+    restart: unless-stopped
+    depends_on:
+      - temporal
+    environment:
+      - TEMPORAL_ADDRESS=temporal:7233
+      - TEMPORAL_CORS_ORIGINS=https://temporal.${DOMAIN_NAME}
+    networks:
+      - traefik_net
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.temporal.rule=Host(`temporal.${DOMAIN_NAME}`)"
+      - "traefik.http.routers.temporal.entrypoints=web"
+      - "traefik.http.services.temporal.loadbalancer.server.port=8080"
+      - "com.centurylinklabs.watchtower.enable=true"

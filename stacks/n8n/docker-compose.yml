@@ -1,0 +1,46 @@
+# n8n: workflow automation. Built from a small custom Dockerfile that adds
+# git, gh, rsync, and openssh-client so workflows can clone repos, ship release
+# artifacts, and rsync to other hosts without a sidecar.
+#
+# Mount your own scripts/files into the container as needed.
+
+name: n8n
+
+networks:
+  traefik_net:
+    name: traefik_net
+    external: true
+
+services:
+
+  n8n:
+    build: ../../services/n8n
+    restart: unless-stopped
+    environment:
+      - N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS=true
+      - N8N_HOST=n8n.${DOMAIN_NAME}
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=https
+      - N8N_RUNNERS_ENABLED=true
+      - NODE_ENV=production
+      - WEBHOOK_URL=https://n8n.${DOMAIN_NAME}/
+      - GENERIC_TIMEZONE=${TIMEZONE}
+      - N8N_PROXY_HOPS=1
+    networks:
+      - traefik_net
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - n8n_data:/home/node/.n8n
+      # Optional: mount your own scripts + working directory.
+      # - ../../services/n8n/scripts:/scripts:ro
+      # - ../../services/n8n/files:/files
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.n8n.rule=Host(`n8n.${DOMAIN_NAME}`)"
+      - "traefik.http.routers.n8n.entrypoints=web"
+      - "traefik.http.services.n8n.loadbalancer.server.port=5678"
+      - "com.centurylinklabs.watchtower.enable=true"
+
+volumes:
+  n8n_data:

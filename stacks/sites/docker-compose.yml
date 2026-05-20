@@ -1,0 +1,44 @@
+# Sites: small apps I host alongside the rest of the stack.
+# Rackula is a third-party rack-diagram viewer. LPM is my own
+# production-management web app for regional theatre operations, currently
+# under active development.
+
+name: sites
+
+networks:
+  traefik_net:
+    name: traefik_net
+    external: true
+
+services:
+
+  rackula:
+    image: ghcr.io/rackulalives/rackula:latest
+    restart: unless-stopped
+    networks:
+      - traefik_net
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.rackula.rule=Host(`racks.${DOMAIN_NAME}`)"
+      - "traefik.http.routers.rackula.entrypoints=web"
+      - "traefik.http.services.rackula.loadbalancer.server.port=8080"
+      - "com.centurylinklabs.watchtower.enable=true"
+
+  # LPM is in development. Provide your own checkout at ../../services/lpm
+  # and point it at a Supabase project via that directory's .env.local.
+  lpm:
+    image: node:20-slim
+    restart: unless-stopped
+    working_dir: /app
+    command: sh -c "npm install --omit=dev && npm run build && npm start -- -H 0.0.0.0 -p 3100"
+    environment:
+      - NODE_ENV=production
+    networks:
+      - traefik_net
+    volumes:
+      - ../../services/lpm:/app
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.lpm.rule=Host(`lpm.${DOMAIN_NAME}`)"
+      - "traefik.http.routers.lpm.entrypoints=web"
+      - "traefik.http.services.lpm.loadbalancer.server.port=3100"

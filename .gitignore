@@ -1,0 +1,14 @@
+.env
+.env.local
+*.log
+workspace/
+backups/
+.DS_Store
+
+# cloudflared cert and credentials are user-provided; never commit them.
+services/cloudflared/*
+!services/cloudflared/.gitkeep
+!services/cloudflared/README.md
+
+# LPM source is provided by the user (not part of this repo).
+services/lpm/

@@ -1,0 +1,99 @@
+# Knowledge: AFFiNE for notes and whiteboards, Paperless-ngx for OCR'd document
+# archive (with Gotenberg + Tika as its document-processing helpers).
+# Both connect to Postgres + Redis from the databases stack.
+
+name: knowledge
+
+networks:
+  traefik_net:
+    name: traefik_net
+    external: true
+
+services:
+
+  affine:
+    image: ghcr.io/toeverything/affine:stable
+    restart: unless-stopped
+    environment:
+      - REDIS_SERVER_HOST=redis
+      - REDIS_SERVER_PORT=6379
+      - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/affine
+      - NODE_ENV=production
+      - AFFINE_ADMIN_EMAIL=${AFFINE_ADMIN_EMAIL}
+      - AFFINE_ADMIN_PASSWORD=${AFFINE_ADMIN_PASSWORD}
+      # SMTP. Required for invite emails. See README ("AFFiNE invites without SMTP")
+      # for the workaround if you'd rather skip mailer setup.
+      - MAILER_HOST=${MAILER_HOST}
+      - MAILER_PORT=${MAILER_PORT}
+      - MAILER_SECURE=${MAILER_SECURE}
+      - MAILER_USER=${MAILER_USER}
+      - MAILER_PASSWORD=${MAILER_PASSWORD}
+      - MAILER_SENDER=${MAILER_USER}
+    networks:
+      - traefik_net
+    volumes:
+      - affine_config:/var/lib/affine/config
+      - affine_storage:/var/lib/affine/storage
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.affine.rule=Host(`notes.${DOMAIN_NAME}`)"
+      - "traefik.http.routers.affine.entrypoints=web"
+      - "traefik.http.services.affine.loadbalancer.server.port=3010"
+      - "com.centurylinklabs.watchtower.enable=true"
+
+  gotenberg:
+    image: gotenberg/gotenberg:8
+    restart: unless-stopped
+    networks:
+      - traefik_net
+    labels:
+      - "com.centurylinklabs.watchtower.enable=true"
+
+  tika:
+    image: apache/tika:latest
+    restart: unless-stopped
+    networks:
+      - traefik_net
+    labels:
+      - "com.centurylinklabs.watchtower.enable=true"
+
+  paperless-ngx:
+    image: ghcr.io/paperless-ngx/paperless-ngx:latest
+    restart: unless-stopped
+    environment:
+      - PAPERLESS_REDIS=redis://redis:6379
+      - PAPERLESS_DBHOST=postgres
+      - PAPERLESS_DBNAME=paperless
+      - PAPERLESS_DBUSER=${POSTGRES_USER}
+      - PAPERLESS_DBPASS=${POSTGRES_PASSWORD}
+      - PAPERLESS_TIKA_ENABLED=1
+      - PAPERLESS_TIKA_GOTENBERG_ENDPOINT=http://gotenberg:3000
+      - PAPERLESS_TIKA_ENDPOINT=http://tika:9998
+      - PAPERLESS_SECRET_KEY=${PAPERLESS_SECRET_KEY}
+      - PAPERLESS_ADMIN_USER=${PAPERLESS_ADMIN_USER}
+      - PAPERLESS_ADMIN_PASSWORD=${PAPERLESS_ADMIN_PASSWORD}
+      - PAPERLESS_ADMIN_MAIL=${PAPERLESS_ADMIN_EMAIL}
+      - PAPERLESS_URL=https://docs.${DOMAIN_NAME}
+      - PAPERLESS_CSRF_TRUSTED_ORIGINS=https://docs.${DOMAIN_NAME}
+      - PAPERLESS_TIME_ZONE=${TIMEZONE}
+    networks:
+      - traefik_net
+    volumes:
+      - paperless_data:/usr/src/paperless/data
+      - paperless_media:/usr/src/paperless/media
+      - paperless_export:/usr/src/paperless/export
+      - paperless_consume:/usr/src/paperless/consume
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.paperless.rule=Host(`docs.${DOMAIN_NAME}`)"
+      - "traefik.http.routers.paperless.entrypoints=web"
+      - "traefik.http.services.paperless.loadbalancer.server.port=8000"
+      - "com.centurylinklabs.watchtower.enable=true"
+
+volumes:
+  affine_config:
+  affine_storage:
+  paperless_data:
+  paperless_media:
+  paperless_export:
+  paperless_consume:

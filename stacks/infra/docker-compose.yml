@@ -1,0 +1,87 @@
+# Infra: reverse proxy + tunnel + container management.
+# Creates the traefik_net network that every other stack joins.
+#
+# Routing model: Cloudflare tunnel terminates TLS at the edge and forwards
+# plain HTTP to Traefik, which routes by Host header. If you'd rather expose
+# Traefik directly to the internet, uncomment the websecure entrypoint and
+# letsencrypt resolver block at the bottom.
+
+name: infra
+
+networks:
+  traefik_net:
+    name: traefik_net
+    driver: bridge
+
+services:
+
+  traefik:
+    image: traefik:latest
+    restart: unless-stopped
+    command:
+      - "--api.insecure=true"
+      - "--providers.docker=true"
+      - "--providers.docker.endpoint=unix:///var/run/docker.sock"
+      - "--providers.docker.exposedbydefault=false"
+      - "--providers.docker.network=traefik_net"
+      - "--providers.docker.watch=true"
+      - "--entrypoints.web.address=:80"
+      - "--log.level=INFO"
+      - "--accesslog=true"
+      # --- For direct internet exposure (no tunnel), uncomment: ---
+      # - "--entrypoints.websecure.address=:443"
+      # - "--certificatesresolvers.letsencrypt.acme.tlschallenge=true"
+      # - "--certificatesresolvers.letsencrypt.acme.email=${SSL_EMAIL}"
+      # - "--certificatesresolvers.letsencrypt.acme.storage=/letsencrypt/acme.json"
+    networks:
+      - traefik_net
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - traefik_data:/letsencrypt
+    labels:
+      - "com.centurylinklabs.watchtower.enable=true"
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate --config /etc/cloudflared/config.yml run
+    networks:
+      - traefik_net
+    volumes:
+      # Provide your own tunnel cert.pem, <tunnel-id>.json, and config.yml here.
+      # See ../../services/cloudflared/README.md.
+      - ../../services/cloudflared:/etc/cloudflared:ro
+    depends_on:
+      - traefik
+    labels:
+      - "com.centurylinklabs.watchtower.enable=true"
+
+  portainer:
+    image: portainer/portainer-ce:latest
+    restart: unless-stopped
+    command: -H unix:///var/run/docker.sock
+    networks:
+      - traefik_net
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - portainer_data:/data
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.portainer.rule=Host(`portainer.${DOMAIN_NAME}`)"
+      - "traefik.http.routers.portainer.entrypoints=web"
+      - "traefik.http.services.portainer.loadbalancer.server.port=9000"
+      - "com.centurylinklabs.watchtower.enable=true"
+
+  watchtower:
+    image: nickfedor/watchtower:latest
+    restart: unless-stopped
+    environment:
+      - WATCHTOWER_CLEANUP=true
+      - WATCHTOWER_LABEL_ENABLE=true
+      - WATCHTOWER_SCHEDULE=0 0 6,20 * * *
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+
+volumes:
+  traefik_data:
+  portainer_data:
