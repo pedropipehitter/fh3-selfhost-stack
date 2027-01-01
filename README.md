@@ -95,7 +95,7 @@ Most of these apps sit behind the tunnel with whatever login they ship with. Doz
 
 ## Updating
 
-Every image is pinned to an exact version, so what you start is what was checked. Updating means changing the version, in git. Watchtower still runs, but with exact versions it only picks up rebuilds of the same version. If you would rather have it follow new releases on its own, change a tag back to a moving one such as `latest`.
+Every image is pinned to an exact version, so what you start is what was checked. To update, change the version in git (or pull this repo's newer one), then run `docker compose -f stacks/<name>/docker-compose.yml up -d` for that stack. n8n is built locally, so it needs `up -d --build`, and its Dockerfile also names the Alpine release inside the n8n image. Watchtower still runs, but with exact versions it only picks up rebuilds of the same version. If you would rather have it follow new releases on its own, change a tag back to a moving one such as `latest`.
 
 Back up first. These need more than a new version number:
 
@@ -107,8 +107,11 @@ Back up first. These need more than a new version number:
 
 `tests/stackcheck.py` starts a stack from a throwaway copy, with its own names, network and volumes, and checks the things this repo relies on. For example, it sends a Word file through Paperless, Tika and Gotenberg, and restores a Postgres backup.
 
+You can run it on a machine that already runs the stack: the test containers tell your Traefik and Watchtower to ignore them, and the test Traefik reads its routes from a file. Traefik's Docker discovery and Watchtower itself are only checked on GitHub. It needs Docker Compose 2.24 or newer, and the containers use memory next to whatever is already running.
+
 ```bash
 python3 -m unittest discover tests               # fast rules, no containers
+python3 tests/selftest.py breaks                 # the version watch still spots a break
 python3 tests/stackcheck.py knowledge            # one stack, pinned versions
 python3 tests/stackcheck.py knowledge tika=4.3.0 # the same with another version
 ```

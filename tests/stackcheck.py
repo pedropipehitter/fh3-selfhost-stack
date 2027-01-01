@@ -8,12 +8,19 @@ example: python3 tests/stackcheck.py knowledge tika=3.4.0.0
 
 Exit codes: 0 works, 1 does not work, 3 could not tell (a download failed).
 
-It never touches a stack you already run: the copy has its own project names,
-network and volumes, and everything it created is removed at the end.
+The copy has its own project names, network and volumes, publishes one port on
+localhost, and everything it created is removed at the end. Its containers tell
+a Traefik or Watchtower you already run to leave them alone, and the test
+Traefik reads its routes from a file, so neither side sees the other. Portainer
+and Dozzle still mount the Docker socket, as they do in the stack.
+
+Only on a GitHub runner, the infra check also lets Traefik find containers
+through Docker and runs Watchtower once. Elsewhere those two parts are skipped.
 """
 import base64
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -37,6 +44,9 @@ NEEDS = {  # stacks that must be up before the one being checked
     "workflow": ["databases"],
 }
 WORKS, BROKEN, UNKNOWN = 0, 1, 3
+# What a failed download looks like inside an image build.
+NETWORK = re.compile(r"wget: |temporary error|network error|i/o timeout|TLS handshake|"
+                     r"[Cc]onnection (reset|refused|timed out)|toomanyrequests|failed to resolve source metadata")
 
 
 class Broken(Exception):
@@ -119,18 +129,47 @@ class Stack:
         (self.root / ".env").write_text(re.sub(r"(?m)^DOMAIN_NAME=.*", f"DOMAIN_NAME={DOMAIN}", env))
         for stack in self.root.glob("stacks/*"):
             (stack / ".env").symlink_to("../../.env")
-        # The only published port, on a free one chosen by Docker.
-        (self.root / "ports.yml").write_text('services:\n  traefik:\n    ports: ["127.0.0.1::80"]\n')
+        # A runner is empty, so the infra check may use Docker discovery there.
+        self.isolated = not (name == "infra" and os.environ.get("GITHUB_ACTIONS"))
+        self.isolate()
 
-    def compose(self, stack, *args, **kw):
+    def isolate(self):
+        """Write an override per stack so that nothing outside the copy reacts to it."""
+        stacks = sorted(p.name for p in (self.root / "stacks").iterdir() if p.is_dir())
+        services = {stack: self.services(stack, override=False) for stack in stacks}
+        routes = {"routers": {}, "services": {}}
+        for found in services.values():
+            for name, service in found.items():
+                add_route(routes, name, service.get("labels") or {})
+        (self.root / "routes.yml").write_text(json.dumps({"http": routes}))  # JSON is valid YAML
+        ignore = {"traefik.enable": "false", "com.centurylinklabs.watchtower.enable": "false"}
+        for stack, found in services.items():
+            lines = ["services:"]
+            for name, service in found.items():
+                # Only Traefik publishes a port, on a free one chosen by Docker.
+                ports = '!override ["127.0.0.1::80"]' if name == "traefik" else "!reset []"
+                lines += [f"  {name}:", f"    ports: {ports}"]
+                if self.isolated:
+                    lines.append(f"    labels: !override {json.dumps(ignore)}")
+                if self.isolated and name == "traefik":
+                    command = [c for c in service["command"] if not c.startswith("--providers.docker")]
+                    command.append("--providers.file.filename=/etc/traefik/routes.yml")
+                    volumes = ["traefik_data:/letsencrypt", f"{self.root}/routes.yml:/etc/traefik/routes.yml:ro"]
+                    lines += [f"    command: !override {json.dumps(command)}",
+                              f"    volumes: !override {json.dumps(volumes)}"]
+            (self.root / f"stacks/{stack}/isolate.yml").write_text("\n".join(lines) + "\n")
+
+    def compose(self, stack, *args, override=True, **kw):
         files = ["-f", str(self.root / f"stacks/{stack}/docker-compose.yml")]
-        if stack == "infra":
-            files += ["-f", str(self.root / "ports.yml")]
+        if override:
+            files += ["-f", str(self.root / f"stacks/{stack}/isolate.yml")]
         return run("docker", "compose", "-p", f"{PREFIX}-{stack}", *files, *args, **kw)
 
-    def services(self, stack):
-        config = json.loads(self.compose(stack, "config", "--format", "json"))
-        return config["services"]
+    def config(self, stack, **kw):
+        return json.loads(self.compose(stack, "config", "--format", "json", **kw))
+
+    def services(self, stack, **kw):
+        return self.config(stack, **kw)["services"]
 
     def fetch(self, stack, services):
         """Download everything first, so a registry problem is never called a break."""
@@ -147,7 +186,12 @@ class Stack:
         self.fetch(stack, services)
         self.started.append(stack)
         if "n8n" in services:
-            self.compose(stack, "build", "--no-cache", timeout=900)
+            try:
+                self.compose(stack, "build", "--no-cache", timeout=900)
+            except Broken as e:
+                if NETWORK.search(str(e)):
+                    raise CannotTell(f"download failed during the image build: {e}")
+                raise
         self.compose(stack, "up", "-d", *services)
         if wait:
             self.settle(stack)
@@ -204,6 +248,20 @@ class Stack:
         shutil.rmtree(self.dir, ignore_errors=True)
 
 
+def add_route(routes, service, labels):
+    """Turn one container's Traefik labels into the same route in file form."""
+    if labels.get("traefik.enable") != "true":
+        return
+    for key, rule in labels.items():
+        m = re.fullmatch(r"traefik\.http\.routers\.([\w-]+)\.rule", key)
+        if m:
+            name = m[1]
+            port = labels[f"traefik.http.services.{name}.loadbalancer.server.port"]
+            entry = labels[f"traefik.http.routers.{name}.entrypoints"]
+            routes["routers"][name] = {"rule": rule, "entryPoints": [entry], "service": name}
+            routes["services"][name] = {"loadBalancer": {"servers": [{"url": f"http://{service}:{port}"}]}}
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args):
         return None
@@ -239,9 +297,12 @@ def check_infra(s):
     flags = s.services("infra")["cloudflared"]["command"]
     if "--no-autoupdate" not in flags:
         raise Broken("cloudflared command changed, update this check")
-    s.fetch("infra", ["cloudflared", "watchtower"])
+    s.fetch("infra", ["cloudflared"] + ([] if s.isolated else ["watchtower"]))
     s.compose("infra", "run", "--rm", "--no-deps", "cloudflared",
               "tunnel", "--no-autoupdate", "--config", "/etc/cloudflared/config.yml", "ingress", "validate")
+    if s.isolated:
+        print("skipped: Watchtower and Traefik's Docker discovery are only checked on a GitHub runner")
+        return
     # Looks at containers in our own scope only, and there are none. Changes nothing.
     s.compose("infra", "run", "--rm", "--no-deps", "-e", "WATCHTOWER_SCHEDULE=", "watchtower",
               "--run-once", "--monitor-only", "--scope", PREFIX)
@@ -295,6 +356,8 @@ def check_workflow(s):
     # Through the UI to the server and its database.
     s.expect("temporal", "/api/v1/namespaces", lambda c, b: c == 200 and "default" in [
         n["namespaceInfo"]["name"] for n in json.loads(b)["namespaces"]])
+    # The schema step runs on every `up`, so a second run has to work on a full database.
+    s.compose("workflow", "run", "--rm", "--no-deps", "temporal-schema")
 
 
 def check_n8n(s):

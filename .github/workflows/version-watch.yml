@@ -18,9 +18,14 @@ jobs:
     outputs:
       new: ${{ steps.find.outputs.new }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - id: find
-        run: echo "new=$(python3 tests/watch.py find)" >> "$GITHUB_OUTPUT"
+        # Two commands, so that a crash in the lookup fails the step.
+        run: |
+          new=$(python3 tests/watch.py find)
+          echo "new=$new" >> "$GITHUB_OUTPUT"
 
   try:
     needs: find
@@ -39,7 +44,9 @@ jobs:
       NAME: ${{ matrix.dep.name }}
       VERSION: ${{ matrix.dep.new }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - run: python3 tests/watch.py try "$NAME" "$VERSION"
       - run: python3 tests/watch.py report report.json
         env:

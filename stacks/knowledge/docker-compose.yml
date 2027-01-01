@@ -60,7 +60,7 @@ services:
       - affine_storage:/root/.affine/storage
 
   # Watchtower is off here: a new AFFiNE version has to run the migration above
-  # first. Update with `docker compose pull && docker compose up -d`.
+  # first. Change both versions together, then `docker compose up -d`.
   affine:
     image: ghcr.io/toeverything/affine:0.27.5
     restart: unless-stopped

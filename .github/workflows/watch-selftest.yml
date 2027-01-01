@@ -1,0 +1,26 @@
+# Proves the version watch can still tell a pass, a break and a failed download
+# apart. Runs only when the watch or check code changes. Reports nothing.
+name: watch self-test
+
+on:
+  push:
+    paths: ["tests/**", ".github/workflows/watch-selftest.yml"]
+  pull_request:
+    paths: ["tests/**", ".github/workflows/watch-selftest.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [passes, breaks, inconclusive]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 tests/selftest.py ${{ matrix.case }}

@@ -123,7 +123,7 @@ def try_version(name, version):
         if result == UNKNOWN:
             break
     return {"name": name, "stack": dep["stack"], "current": current, "new": version,
-            "outcome": decide(pinned, tries), "reason": reason[-3000:]}
+            "outcome": decide(pinned, tries), "pinned": pinned, "tries": tries, "reason": reason[-3000:]}
 
 
 def short(version):
