@@ -12,3 +12,7 @@ services/cloudflared/*
 
 # LPM source is provided by the user (not part of this repo).
 services/lpm/
+
+# Written by the checks.
+__pycache__/
+report.json

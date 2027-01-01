@@ -16,7 +16,7 @@ networks:
 services:
 
   traefik:
-    image: traefik:latest
+    image: traefik:v3.8.3
     restart: unless-stopped
     command:
       - "--api.insecure=true"
@@ -42,7 +42,7 @@ services:
       - "com.centurylinklabs.watchtower.enable=true"
 
   cloudflared:
-    image: cloudflare/cloudflared:latest
+    image: cloudflare/cloudflared:2026.12.2
     restart: unless-stopped
     command: tunnel --no-autoupdate --config /etc/cloudflared/config.yml run
     networks:
@@ -57,7 +57,7 @@ services:
       - "com.centurylinklabs.watchtower.enable=true"
 
   portainer:
-    image: portainer/portainer-ce:latest
+    image: portainer/portainer-ce:2.45.6
     restart: unless-stopped
     command: -H unix:///var/run/docker.sock
     networks:
@@ -73,7 +73,7 @@ services:
       - "com.centurylinklabs.watchtower.enable=true"
 
   watchtower:
-    image: nickfedor/watchtower:latest
+    image: nickfedor/watchtower:1.27.0
     restart: unless-stopped
     environment:
       - WATCHTOWER_CLEANUP=true

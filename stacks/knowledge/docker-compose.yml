@@ -13,7 +13,7 @@ networks:
 services:
 
   affine-db:
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:1.0.0-pg16
     restart: unless-stopped
     environment:
       - POSTGRES_USER=affine
@@ -34,7 +34,7 @@ services:
   # Creates the signing key and migrates the database, then exits. AFFiNE will
   # not start on an empty or older database without it.
   affine-migration:
-    image: ghcr.io/toeverything/affine:stable
+    image: ghcr.io/toeverything/affine:0.27.5
     command: ["node", "./scripts/self-host-predeploy.js"]
     depends_on:
       affine-db:
@@ -62,7 +62,7 @@ services:
   # Watchtower is off here: a new AFFiNE version has to run the migration above
   # first. Update with `docker compose pull && docker compose up -d`.
   affine:
-    image: ghcr.io/toeverything/affine:stable
+    image: ghcr.io/toeverything/affine:0.27.5
     restart: unless-stopped
     depends_on:
       affine-migration:
@@ -79,7 +79,7 @@ services:
       - "com.centurylinklabs.watchtower.enable=false"
 
   gotenberg:
-    image: gotenberg/gotenberg:8
+    image: gotenberg/gotenberg:8.40.0
     restart: unless-stopped
     networks:
       - traefik_net
@@ -96,7 +96,7 @@ services:
       - "com.centurylinklabs.watchtower.enable=true"
 
   paperless-ngx:
-    image: ghcr.io/paperless-ngx/paperless-ngx:latest
+    image: ghcr.io/paperless-ngx/paperless-ngx:3.6.3
     restart: unless-stopped
     environment:
       # The default is an IPv6 address, which fails on hosts with IPv6 turned off.

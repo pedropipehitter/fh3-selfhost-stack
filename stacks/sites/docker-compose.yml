@@ -13,7 +13,7 @@ networks:
 services:
 
   rackula:
-    image: ghcr.io/rackulalives/rackula:latest
+    image: ghcr.io/rackulalives/rackula:26.12.2
     restart: unless-stopped
     networks:
       - traefik_net
@@ -27,7 +27,7 @@ services:
   # LPM is in development. Provide your own checkout at ../../services/lpm
   # and point it at a Supabase project via that directory's .env.local.
   lpm:
-    image: node:24-slim
+    image: node:24.24.0-slim
     restart: unless-stopped
     working_dir: /app
     command: sh -c "npm install --omit=dev && npm run build && npm start -- -H 0.0.0.0 -p 3100"

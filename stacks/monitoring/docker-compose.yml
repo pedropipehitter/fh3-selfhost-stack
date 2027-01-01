@@ -12,7 +12,7 @@ networks:
 services:
 
   dozzle:
-    image: amir20/dozzle:latest
+    image: amir20/dozzle:v11.6.7
     restart: unless-stopped
     networks:
       - traefik_net
