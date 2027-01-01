@@ -51,6 +51,12 @@ class Pins(unittest.TestCase):
         self.assertEqual({p.name for p in (ROOT / "stacks").iterdir() if p.is_dir()}, set(stackcheck.CHECKS))
         self.assertLessEqual({d["stack"] for d in DEPS}, set(stackcheck.CHECKS))
 
+    def test_everything_comes_back_after_docker_restarts(self):
+        """With unless-stopped, a container Docker recorded as stopped stays down."""
+        wrong = [f"{p.relative_to(ROOT)}: {policy}" for p in ROOT.glob("stacks/*/docker-compose.yml")
+                 for policy in re.findall(r"(?m)^    restart: (.+)$", p.read_text()) if policy != "always"]
+        self.assertEqual(wrong, [])
+
     def test_every_setting_is_in_the_example_file(self):
         known = set(re.findall(r"(?m)^(\w+)=", (ROOT / ".env.example").read_text()))
         used = {v for p in ROOT.glob("stacks/*/docker-compose.yml")

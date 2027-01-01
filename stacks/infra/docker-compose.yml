@@ -17,7 +17,7 @@ services:
 
   traefik:
     image: traefik:v3.8.3
-    restart: unless-stopped
+    restart: always
     command:
       - "--api.insecure=true"
       - "--providers.docker=true"
@@ -43,7 +43,7 @@ services:
 
   cloudflared:
     image: cloudflare/cloudflared:2026.12.2
-    restart: unless-stopped
+    restart: always
     command: tunnel --no-autoupdate --config /etc/cloudflared/config.yml run
     networks:
       - traefik_net
@@ -58,7 +58,7 @@ services:
 
   portainer:
     image: portainer/portainer-ce:2.45.6
-    restart: unless-stopped
+    restart: always
     command: -H unix:///var/run/docker.sock
     networks:
       - traefik_net
@@ -74,7 +74,7 @@ services:
 
   watchtower:
     image: nickfedor/watchtower:1.27.0
-    restart: unless-stopped
+    restart: always
     environment:
       - WATCHTOWER_CLEANUP=true
       - WATCHTOWER_LABEL_ENABLE=true
