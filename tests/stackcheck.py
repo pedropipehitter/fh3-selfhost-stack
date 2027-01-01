@@ -44,8 +44,9 @@ NEEDS = {  # stacks that must be up before the one being checked
     "workflow": ["databases"],
 }
 WORKS, BROKEN, UNKNOWN = 0, 1, 3
-# What a failed download looks like inside an image build.
-NETWORK = re.compile(r"wget: |temporary error|network error|i/o timeout|TLS handshake|"
+# What a failed download looks like inside an image build. A 404 is not one: the
+# version exists and its file has moved, which is a change to report.
+NETWORK = re.compile(r"wget: (?!server returned error: HTTP/[\d.]+ 404)|temporary error|network error|i/o timeout|TLS handshake|"
                      r"[Cc]onnection (reset|refused|timed out)|toomanyrequests|failed to resolve source metadata")
 
 

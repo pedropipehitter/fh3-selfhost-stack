@@ -119,7 +119,7 @@ class DownloadFailures(unittest.TestCase):
         for line in ["wget: server returned error: HTTP/1.1 503", "wget: bad address 'github.com'",
                      "WARNING: fetching APKINDEX: temporary error (try again later)"]:
             self.assertRegex(line, stackcheck.NETWORK)
-        for line in ["/bin/sh: apk: not found", "sha256sum: WARNING: 1 computed checksums did NOT match"]:
+        for line in ["wget: server returned error: HTTP/1.1 404 Not Found", "/bin/sh: apk: not found", "sha256sum: WARNING: 1 computed checksums did NOT match"]:
             self.assertNotRegex(line, stackcheck.NETWORK)
 
 
