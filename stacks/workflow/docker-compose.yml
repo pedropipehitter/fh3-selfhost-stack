@@ -11,33 +11,78 @@ networks:
 
 services:
 
-  temporal:
-    image: temporalio/auto-setup:1.24
-    restart: unless-stopped
+  # Creates or updates the database schema, then exits. Safe to run again.
+  # Keep this image on the same version as the temporal service.
+  temporal-schema:
+    image: temporalio/admin-tools:1.33.0
+    entrypoint: ["sh", "/scripts/setup-schema.sh"]
     environment:
-      - DB=postgres12
       - DB_PORT=5432
-      - POSTGRES_USER=${POSTGRES_USER}
-      - POSTGRES_PWD=${POSTGRES_PASSWORD}
+      - POSTGRES_USER=${POSTGRES_USER:?}
+      - SQL_PASSWORD=${POSTGRES_PASSWORD:?}
       - POSTGRES_SEEDS=postgres
     networks:
       - traefik_net
+    volumes:
+      - ../../services/temporal:/scripts:ro
+
+  # Watchtower is off here: the schema has to be updated before the server.
+  # Upgrade one minor version at a time (see README, "Updating").
+  temporal:
+    image: temporalio/server:1.33.0
+    restart: unless-stopped
+    depends_on:
+      temporal-schema:
+        condition: service_completed_successfully
+    environment:
+      - DB=postgres12
+      - DB_PORT=5432
+      - POSTGRES_USER=${POSTGRES_USER:?}
+      - POSTGRES_PWD=${POSTGRES_PASSWORD:?}
+      - POSTGRES_SEEDS=postgres
+      - BIND_ON_IP=0.0.0.0
+      - DYNAMIC_CONFIG_FILE_PATH=/etc/temporal/dynamicconfig/temporal.yaml
+    networks:
+      - traefik_net
+    volumes:
+      - ../../services/temporal/dynamicconfig:/etc/temporal/dynamicconfig:ro
+    healthcheck:
+      test: ["CMD", "nc", "-z", "localhost", "7233"]
+      interval: 5s
+      timeout: 3s
+      start_period: 30s
+      retries: 30
     labels:
-      - "com.centurylinklabs.watchtower.enable=true"
+      - "com.centurylinklabs.watchtower.enable=false"
+
+  # Creates the "default" namespace once, then exits.
+  temporal-namespace:
+    image: temporalio/admin-tools:1.33.0
+    entrypoint: ["sh", "/scripts/create-namespace.sh"]
+    depends_on:
+      temporal:
+        condition: service_healthy
+    environment:
+      - TEMPORAL_ADDRESS=temporal:7233
+    networks:
+      - traefik_net
+    volumes:
+      - ../../services/temporal:/scripts:ro
 
   temporal-ui:
     image: temporalio/ui:latest
     restart: unless-stopped
     depends_on:
-      - temporal
+      temporal:
+        condition: service_healthy
     environment:
       - TEMPORAL_ADDRESS=temporal:7233
-      - TEMPORAL_CORS_ORIGINS=https://temporal.${DOMAIN_NAME}
+      - TEMPORAL_CORS_ORIGINS=https://temporal.${DOMAIN_NAME:?}
     networks:
       - traefik_net
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.temporal.rule=Host(`temporal.${DOMAIN_NAME}`)"
+      - "traefik.http.routers.temporal.rule=Host(`temporal.${DOMAIN_NAME:?}`)"
       - "traefik.http.routers.temporal.entrypoints=web"
       - "traefik.http.services.temporal.loadbalancer.server.port=8080"
       - "com.centurylinklabs.watchtower.enable=true"

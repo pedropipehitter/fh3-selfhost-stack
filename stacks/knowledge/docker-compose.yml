@@ -1,6 +1,7 @@
 # Knowledge: AFFiNE for notes and whiteboards, Paperless-ngx for OCR'd document
 # archive (with Gotenberg + Tika as its document-processing helpers).
-# Both connect to Postgres + Redis from the databases stack.
+# Both use Redis from the databases stack. Paperless also uses its Postgres.
+# AFFiNE needs the pgvector extension, so it gets its own Postgres here.
 
 name: knowledge
 
@@ -11,35 +12,71 @@ networks:
 
 services:
 
-  affine:
-    image: ghcr.io/toeverything/affine:stable
+  affine-db:
+    image: pgvector/pgvector:pg16
     restart: unless-stopped
     environment:
-      - REDIS_SERVER_HOST=redis
-      - REDIS_SERVER_PORT=6379
-      - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/affine
-      - NODE_ENV=production
-      - AFFINE_ADMIN_EMAIL=${AFFINE_ADMIN_EMAIL}
-      - AFFINE_ADMIN_PASSWORD=${AFFINE_ADMIN_PASSWORD}
-      # SMTP. Required for invite emails. See README ("AFFiNE invites without SMTP")
-      # for the workaround if you'd rather skip mailer setup.
-      - MAILER_HOST=${MAILER_HOST}
-      - MAILER_PORT=${MAILER_PORT}
-      - MAILER_SECURE=${MAILER_SECURE}
-      - MAILER_USER=${MAILER_USER}
-      - MAILER_PASSWORD=${MAILER_PASSWORD}
-      - MAILER_SENDER=${MAILER_USER}
+      - POSTGRES_USER=affine
+      - POSTGRES_DB=affine
+      - POSTGRES_PASSWORD=${AFFINE_DB_PASSWORD:?}
     networks:
       - traefik_net
     volumes:
-      - affine_config:/var/lib/affine/config
-      - affine_storage:/var/lib/affine/storage
+      - affine_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U affine -d affine"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    labels:
+      - "com.centurylinklabs.watchtower.enable=true"
+
+  # Creates the signing key and migrates the database, then exits. AFFiNE will
+  # not start on an empty or older database without it.
+  affine-migration:
+    image: ghcr.io/toeverything/affine:stable
+    command: ["node", "./scripts/self-host-predeploy.js"]
+    depends_on:
+      affine-db:
+        condition: service_healthy
+    environment: &affine_env
+      REDIS_SERVER_HOST: redis
+      REDIS_SERVER_PORT: "6379"
+      DATABASE_URL: postgresql://affine:${AFFINE_DB_PASSWORD:?}@affine-db:5432/affine
+      NODE_ENV: production
+      DEPLOYMENT_TYPE: selfhosted
+      AFFINE_SERVER_EXTERNAL_URL: https://notes.${DOMAIN_NAME:?}
+      # SMTP. Required for invite emails. See README ("AFFiNE invites without SMTP")
+      # for the workaround if you'd rather skip mailer setup.
+      MAILER_HOST: ${MAILER_HOST}
+      MAILER_PORT: ${MAILER_PORT:-465}
+      MAILER_USER: ${MAILER_USER}
+      MAILER_PASSWORD: ${MAILER_PASSWORD}
+      MAILER_SENDER: ${MAILER_USER}
+    networks:
+      - traefik_net
+    volumes: &affine_volumes
+      - affine_config:/root/.affine/config
+      - affine_storage:/root/.affine/storage
+
+  # Watchtower is off here: a new AFFiNE version has to run the migration above
+  # first. Update with `docker compose pull && docker compose up -d`.
+  affine:
+    image: ghcr.io/toeverything/affine:stable
+    restart: unless-stopped
+    depends_on:
+      affine-migration:
+        condition: service_completed_successfully
+    environment: *affine_env
+    networks:
+      - traefik_net
+    volumes: *affine_volumes
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.affine.rule=Host(`notes.${DOMAIN_NAME}`)"
+      - "traefik.http.routers.affine.rule=Host(`notes.${DOMAIN_NAME:?}`)"
       - "traefik.http.routers.affine.entrypoints=web"
       - "traefik.http.services.affine.loadbalancer.server.port=3010"
-      - "com.centurylinklabs.watchtower.enable=true"
+      - "com.centurylinklabs.watchtower.enable=false"
 
   gotenberg:
     image: gotenberg/gotenberg:8
@@ -50,7 +87,8 @@ services:
       - "com.centurylinklabs.watchtower.enable=true"
 
   tika:
-    image: apache/tika:latest
+    # Stay on Tika 3. Paperless-ngx fails to import Office files with Tika 4.
+    image: apache/tika:3.4.0.0
     restart: unless-stopped
     networks:
       - traefik_net
@@ -61,20 +99,22 @@ services:
     image: ghcr.io/paperless-ngx/paperless-ngx:latest
     restart: unless-stopped
     environment:
+      # The default is an IPv6 address, which fails on hosts with IPv6 turned off.
+      - PAPERLESS_BIND_ADDR=0.0.0.0
       - PAPERLESS_REDIS=redis://redis:6379
       - PAPERLESS_DBHOST=postgres
       - PAPERLESS_DBNAME=paperless
-      - PAPERLESS_DBUSER=${POSTGRES_USER}
-      - PAPERLESS_DBPASS=${POSTGRES_PASSWORD}
+      - PAPERLESS_DBUSER=${POSTGRES_USER:?}
+      - PAPERLESS_DBPASS=${POSTGRES_PASSWORD:?}
       - PAPERLESS_TIKA_ENABLED=1
       - PAPERLESS_TIKA_GOTENBERG_ENDPOINT=http://gotenberg:3000
       - PAPERLESS_TIKA_ENDPOINT=http://tika:9998
-      - PAPERLESS_SECRET_KEY=${PAPERLESS_SECRET_KEY}
+      - PAPERLESS_SECRET_KEY=${PAPERLESS_SECRET_KEY:?}
       - PAPERLESS_ADMIN_USER=${PAPERLESS_ADMIN_USER}
-      - PAPERLESS_ADMIN_PASSWORD=${PAPERLESS_ADMIN_PASSWORD}
+      - PAPERLESS_ADMIN_PASSWORD=${PAPERLESS_ADMIN_PASSWORD:?}
       - PAPERLESS_ADMIN_MAIL=${PAPERLESS_ADMIN_EMAIL}
-      - PAPERLESS_URL=https://docs.${DOMAIN_NAME}
-      - PAPERLESS_CSRF_TRUSTED_ORIGINS=https://docs.${DOMAIN_NAME}
+      - PAPERLESS_URL=https://docs.${DOMAIN_NAME:?}
+      - PAPERLESS_CSRF_TRUSTED_ORIGINS=https://docs.${DOMAIN_NAME:?}
       - PAPERLESS_TIME_ZONE=${TIMEZONE}
     networks:
       - traefik_net
@@ -85,12 +125,13 @@ services:
       - paperless_consume:/usr/src/paperless/consume
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.paperless.rule=Host(`docs.${DOMAIN_NAME}`)"
+      - "traefik.http.routers.paperless.rule=Host(`docs.${DOMAIN_NAME:?}`)"
       - "traefik.http.routers.paperless.entrypoints=web"
       - "traefik.http.services.paperless.loadbalancer.server.port=8000"
       - "com.centurylinklabs.watchtower.enable=true"
 
 volumes:
+  affine_db_data:
   affine_config:
   affine_storage:
   paperless_data:

@@ -14,13 +14,13 @@ services:
     image: ghcr.io/umami-software/umami:postgresql-latest
     restart: unless-stopped
     environment:
-      - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/umami
-      - APP_SECRET=${UMAMI_APP_SECRET}
+      - DATABASE_URL=postgresql://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?}@postgres:5432/umami
+      - APP_SECRET=${UMAMI_APP_SECRET:?}
     networks:
       - traefik_net
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.umami.rule=Host(`analytics.${DOMAIN_NAME}`)"
+      - "traefik.http.routers.umami.rule=Host(`analytics.${DOMAIN_NAME:?}`)"
       - "traefik.http.routers.umami.entrypoints=web"
       - "traefik.http.services.umami.loadbalancer.server.port=3000"
       - "com.centurylinklabs.watchtower.enable=true"
@@ -29,19 +29,19 @@ services:
     image: shlinkio/shlink:stable
     restart: unless-stopped
     environment:
-      - DEFAULT_DOMAIN=go.${DOMAIN_NAME}
+      - DEFAULT_DOMAIN=go.${DOMAIN_NAME:?}
       - IS_HTTPS_ENABLED=true
       - DB_DRIVER=postgres
       - DB_HOST=postgres
       - DB_PORT=5432
       - DB_NAME=shlink
-      - DB_USER=${POSTGRES_USER}
-      - DB_PASSWORD=${POSTGRES_PASSWORD}
+      - DB_USER=${POSTGRES_USER:?}
+      - DB_PASSWORD=${POSTGRES_PASSWORD:?}
     networks:
       - traefik_net
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.shlink.rule=Host(`go.${DOMAIN_NAME}`)"
+      - "traefik.http.routers.shlink.rule=Host(`go.${DOMAIN_NAME:?}`)"
       - "traefik.http.routers.shlink.entrypoints=web"
       - "traefik.http.services.shlink.loadbalancer.server.port=8080"
       - "com.centurylinklabs.watchtower.enable=true"

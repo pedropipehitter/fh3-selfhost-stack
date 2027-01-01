@@ -1,0 +1,5 @@
+# The server will not start without this file. Add overrides here; it is re-read
+# while running. Same starting value as Temporal's own Postgres example.
+limit.maxIDLength:
+  - value: 255
+    constraints: {}
