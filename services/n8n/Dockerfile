@@ -1,9 +1,11 @@
 # The official n8n image no longer ships a package manager. It is still Alpine
 # and keeps its package database, so borrowing apk from the matching Alpine
-# release lets us add packages the normal way. git and ssh are already included.
+# release lets us add packages the normal way. Keep the version below in step
+# with n8n's own
+# (`docker run --rm --entrypoint cat n8nio/n8n:<version> /etc/alpine-release`). git and ssh are already included.
 FROM alpine:3.25 AS alpine
 
-FROM n8nio/n8n:latest
+FROM n8nio/n8n:3.7.9
 
 USER root
 

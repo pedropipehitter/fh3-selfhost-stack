@@ -21,6 +21,7 @@ stacks/
 
 services/           per-service config + Dockerfiles
 scripts/            ops scripts (postgres backup)
+tests/              checks for every stack, and the version watch
 ```
 
 Every stack joins the `traefik_net` network that `stacks/infra/` creates. Apps connect to shared services by container name (`postgres`, `redis`, etc).
@@ -94,11 +95,28 @@ Most of these apps sit behind the tunnel with whatever login they ship with. Doz
 
 ## Updating
 
-Back up first. These need more than a pull:
+Every image is pinned to an exact version, so what you start is what was checked. To update, change the version in git (or pull this repo's newer one), then run `docker compose -f stacks/<name>/docker-compose.yml up -d` for that stack. n8n is built locally, so it needs `up -d --build`, and its Dockerfile also names the Alpine release inside the n8n image. Watchtower still runs, but with exact versions it only picks up rebuilds of the same version. If you would rather have it follow new releases on its own, change a tag back to a moving one such as `latest`.
 
-- **AFFiNE** migrates its database before it starts, so Watchtower skips it. Update with `docker compose -f stacks/knowledge/docker-compose.yml up -d --pull always`.
+Back up first. These need more than a new version number:
+
+- **AFFiNE** migrates its database before it starts, so Watchtower skips it. Update with `docker compose -f stacks/knowledge/docker-compose.yml up -d`, which runs the migration first.
 - **Temporal** has to move one minor version at a time (1.24 to 1.25, and so on), schema first. Change all three version numbers in `stacks/workflow/` together, run `up -d`, then go to the next one. If you were on the old `auto-setup:1.24` image and don't need the history, starting with empty `temporal` databases is simpler.
-- **Coming from an earlier copy of this repo:** AFFiNE moved to its own database, and its config and storage volumes were mounted where the app never wrote, so export your AFFiNE data before you switch. code-server now keeps its whole home directory in a new volume, `code_server_home`.
+- **Coming from an earlier copy of this repo:** AFFiNE moved to its own database, and its config and storage volumes were mounted where the app never wrote, so export your AFFiNE data before you switch. code-server now keeps its whole home directory in a new volume, `code_server_home`. Uptime Kuma went from 1 to 2, which converts its database on first start. That can take a while, must not be interrupted, and cannot be undone without a backup.
+
+## Checks
+
+`tests/stackcheck.py` starts a stack from a throwaway copy, with its own names, network and volumes, and checks the things this repo relies on. For example, it sends a Word file through Paperless, Tika and Gotenberg, and restores a Postgres backup.
+
+You can run it on a machine that already runs the stack: the test containers tell your Traefik and Watchtower to ignore them, and the test Traefik reads its routes from a file. Traefik's Docker discovery and Watchtower itself are only checked on GitHub. It needs Docker Compose 2.24 or newer, and the containers use memory next to whatever is already running.
+
+```bash
+python3 -m unittest discover tests               # fast rules, no containers
+python3 tests/selftest.py breaks                 # the version watch still spots a break
+python3 tests/stackcheck.py knowledge            # one stack, pinned versions
+python3 tests/stackcheck.py knowledge tika=4.3.0 # the same with another version
+```
+
+Once a week a workflow looks for new versions. Each one is tried next to the pinned version and gets one issue: an update that passed, or a break. If a download fails, or the pinned version fails too, it says nothing. `tests/deps.json` lists what is watched and which majors are held back, and why. The checks start with empty data, so they don't prove that an upgrade of existing data works.
 
 ## Backups
 

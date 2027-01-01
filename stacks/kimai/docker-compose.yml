@@ -12,7 +12,7 @@ networks:
 services:
 
   kimai-db:
-    image: mariadb:11
+    image: mariadb:11.8.10
     restart: unless-stopped
     environment:
       - MYSQL_DATABASE=kimai
@@ -33,7 +33,7 @@ services:
       - "com.centurylinklabs.watchtower.enable=true"
 
   kimai:
-    image: kimai/kimai2:apache
+    image: kimai/kimai2:2.79.0
     restart: unless-stopped
     depends_on:
       kimai-db:

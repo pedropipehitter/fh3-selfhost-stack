@@ -11,7 +11,7 @@ networks:
 services:
 
   umami:
-    image: ghcr.io/umami-software/umami:postgresql-latest
+    image: ghcr.io/umami-software/umami:3.5.1
     restart: unless-stopped
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?}@postgres:5432/umami
@@ -26,7 +26,7 @@ services:
       - "com.centurylinklabs.watchtower.enable=true"
 
   shlink:
-    image: shlinkio/shlink:stable
+    image: shlinkio/shlink:5.2.1
     restart: unless-stopped
     environment:
       - DEFAULT_DOMAIN=go.${DOMAIN_NAME:?}

@@ -70,7 +70,7 @@ services:
       - ../../services/temporal:/scripts:ro
 
   temporal-ui:
-    image: temporalio/ui:latest
+    image: temporalio/ui:2.61.0
     restart: unless-stopped
     depends_on:
       temporal:
