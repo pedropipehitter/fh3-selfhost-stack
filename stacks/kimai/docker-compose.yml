@@ -17,8 +17,8 @@ services:
     environment:
       - MYSQL_DATABASE=kimai
       - MYSQL_USER=kimai
-      - MYSQL_PASSWORD=${KIMAI_DB_PASSWORD}
-      - MYSQL_ROOT_PASSWORD=${KIMAI_DB_PASSWORD}
+      - MYSQL_PASSWORD=${KIMAI_DB_PASSWORD:?}
+      - MYSQL_ROOT_PASSWORD=${KIMAI_DB_PASSWORD:?}
     networks:
       - traefik_net
     volumes:
@@ -36,12 +36,13 @@ services:
     image: kimai/kimai2:apache
     restart: unless-stopped
     depends_on:
-      - kimai-db
+      kimai-db:
+        condition: service_healthy
     environment:
       - APP_ENV=prod
-      - TRUSTED_HOSTS=^(localhost|127\.0\.0\.1|kimai|timesheets\.${DOMAIN_NAME})$$
+      - TRUSTED_HOSTS=^(localhost|127\.0\.0\.1|kimai|timesheets\.${DOMAIN_NAME:?})$$
       - TRUSTED_PROXIES=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
-      - DATABASE_URL=mysql://kimai:${KIMAI_DB_PASSWORD}@kimai-db/kimai?charset=utf8mb4&serverVersion=11.0.0-MariaDB
+      - DATABASE_URL=mysql://kimai:${KIMAI_DB_PASSWORD:?}@kimai-db/kimai?charset=utf8mb4&serverVersion=11.0.0-MariaDB
       - TZ=${TIMEZONE}
     networks:
       - traefik_net
@@ -49,7 +50,7 @@ services:
       - kimai_data:/opt/kimai/var
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.kimai.rule=Host(`timesheets.${DOMAIN_NAME}`)"
+      - "traefik.http.routers.kimai.rule=Host(`timesheets.${DOMAIN_NAME:?}`)"
       - "traefik.http.routers.kimai.entrypoints=web"
       - "traefik.http.services.kimai.loadbalancer.server.port=8001"
       - "com.centurylinklabs.watchtower.enable=true"

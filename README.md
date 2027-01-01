@@ -11,7 +11,7 @@ stacks/
 ├── infra/          traefik, cloudflared, portainer, watchtower
 ├── databases/      postgres, redis
 ├── n8n/            workflow automation
-├── workflow/       temporal + temporal-ui
+├── workflow/       temporal (+ schema setup) + temporal-ui
 ├── tools/          it-tools, excalidraw, uptime-kuma, code-server, stirling-pdf
 ├── monitoring/     dozzle
 ├── knowledge/      affine, paperless-ngx (+ gotenberg, tika)
@@ -37,6 +37,13 @@ If you'd rather skip the tunnel and expose Traefik directly to the internet, unc
 cp .env.example .env
 # fill in DOMAIN_NAME, POSTGRES_PASSWORD, CODE_SERVER_PASSWORD, etc
 
+# Compose reads .env from the folder of the compose file, not from here.
+# Link it into every stack once.
+for d in stacks/*/; do ln -sf ../../.env "$d.env"; done
+
+# code-server runs as uid 1000 and opens this folder.
+mkdir -p workspace
+
 # Infra first. This creates the traefik_net network everything else joins.
 docker compose -f stacks/infra/docker-compose.yml up -d
 
@@ -60,7 +67,7 @@ docker compose -f stacks/tools/docker-compose.yml up -d
 | `workflow/` | Temporal, Temporal UI | Durable jobs and schedules. Memory-hungry; skip on small VPS instances. |
 | `tools/` | IT-Tools, Excalidraw, Uptime Kuma, code-server, Stirling-PDF | Utility apps you set up once and reuse forever. |
 | `monitoring/` | Dozzle | Live container logs in the browser. README has a note on multi-host setup. |
-| `knowledge/` | AFFiNE, Paperless-ngx (+ Gotenberg, Tika) | Notes + OCR'd document archive. AFFiNE needs Postgres + Redis from `databases/`. |
+| `knowledge/` | AFFiNE (+ its Postgres), Paperless-ngx (+ Gotenberg, Tika) | Notes + OCR'd document archive. Both need Redis from `databases/`; Paperless also uses its Postgres. AFFiNE needs the pgvector extension, so it has its own. |
 | `analytics/` | Umami, Shlink | First-party site analytics and self-hosted URL shortener. |
 | `kimai/` | Kimai, MariaDB | Self-hosted time tracking. MariaDB lives in this stack since Kimai is the only thing that needs it. |
 | `sites/` | Rackula, LPM | Rackula: equipment rack visualizer. LPM: my production-management web app for regional theatre operations, currently in development. |
@@ -73,31 +80,29 @@ That directory is `.gitignored`. Nothing in it should ever be committed.
 
 ## AFFiNE invites without SMTP
 
-AFFiNE's invite flow sends a verification email. If you haven't configured SMTP (the `MAILER_*` env vars), invited users land in `Pending` and stay there. They can sign up, but `registered = false`, `email_verified = NULL`, and the workspace permission row sits at `Pending` instead of `Accepted`. Tagging and full workspace access stay blocked until that flips.
+AFFiNE's invite flow sends a verification email. If you haven't configured SMTP (the `MAILER_*` env vars), invited users land in `Pending` and stay there. Tagging and full workspace access stay blocked until the address is verified.
 
 Two options.
 
 **Option 1: configure SMTP.** Fill in the `MAILER_*` vars in `.env` with a real SMTP account (Gmail app password, Postmark, Resend, whatever). Restart the `affine` container. Invite emails go out and the flow works as designed.
 
-**Option 2: approve users manually.** If you're running a single-user or small-team instance and SMTP is more friction than it's worth, you can flip the flags yourself with one SQL statement against the `affine` database. Replace `user@example.com` with the invited email:
+**Option 2: create the accounts yourself.** Sign in as the admin, open `https://notes.<your domain>/admin`, and add each person there. No email is sent, so pass them their sign-in details another way.
 
-```bash
-docker compose -f stacks/databases/docker-compose.yml exec postgres \
-  psql -U "$POSTGRES_USER" -d affine -c "
-UPDATE workspace_user_permissions
-  SET status = 'Accepted', updated_at = NOW()
-  WHERE user_id = (SELECT id FROM users WHERE email = 'user@example.com');
-UPDATE users
-  SET registered = true, email_verified = NOW()
-  WHERE email = 'user@example.com';
-"
-```
+## Before you expose it
 
-The invited user may need to hard-refresh the AFFiNE tab afterward.
+Most of these apps sit behind the tunnel with whatever login they ship with. Dozzle, IT-Tools, Excalidraw, Rackula and the Temporal UI have none here, and Dozzle shows the logs of every container. Stirling-PDF and Umami start with a well-known default login, and in Portainer, Uptime Kuma and AFFiNE the first visitor creates the admin account. Put an access policy (Cloudflare Access, for example) in front of them, and set up those accounts before the hostname goes public.
+
+## Updating
+
+Back up first. These need more than a pull:
+
+- **AFFiNE** migrates its database before it starts, so Watchtower skips it. Update with `docker compose -f stacks/knowledge/docker-compose.yml up -d --pull always`.
+- **Temporal** has to move one minor version at a time (1.24 to 1.25, and so on), schema first. Change all three version numbers in `stacks/workflow/` together, run `up -d`, then go to the next one. If you were on the old `auto-setup:1.24` image and don't need the history, starting with empty `temporal` databases is simpler.
+- **Coming from an earlier copy of this repo:** AFFiNE moved to its own database, and its config and storage volumes were mounted where the app never wrote, so export your AFFiNE data before you switch. code-server now keeps its whole home directory in a new volume, `code_server_home`.
 
 ## Backups
 
-`scripts/backup-postgres.sh` dumps every user database in the running Postgres container to `./backups/`, gzipped and timestamped, then prunes anything older than the retention window (default 14 days).
+`scripts/backup-postgres.sh` dumps every user database in the shared Postgres, and in AFFiNE's own Postgres if it is running, to `./backups/`, gzipped and timestamped, then prunes anything older than the retention window (default 14 days).
 
 ```cron
 0 3 * * *  cd /path/to/fh3-selfhost-stack && ./scripts/backup-postgres.sh 14

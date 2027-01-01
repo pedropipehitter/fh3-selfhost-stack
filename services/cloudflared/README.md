@@ -14,7 +14,7 @@ directory read-only at `/etc/cloudflared`. Put three files here:
    protocol: http2
 
    ingress:
-     - hostname: "*.${DOMAIN_NAME}"
+     - hostname: "*.example.com"   # your domain; variables are not expanded here
        service: http://traefik:80
      - service: http_status:404
    ```

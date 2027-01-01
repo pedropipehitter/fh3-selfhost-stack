@@ -19,7 +19,7 @@ services:
       - traefik_net
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.rackula.rule=Host(`racks.${DOMAIN_NAME}`)"
+      - "traefik.http.routers.rackula.rule=Host(`racks.${DOMAIN_NAME:?}`)"
       - "traefik.http.routers.rackula.entrypoints=web"
       - "traefik.http.services.rackula.loadbalancer.server.port=8080"
       - "com.centurylinklabs.watchtower.enable=true"
@@ -27,7 +27,7 @@ services:
   # LPM is in development. Provide your own checkout at ../../services/lpm
   # and point it at a Supabase project via that directory's .env.local.
   lpm:
-    image: node:20-slim
+    image: node:24-slim
     restart: unless-stopped
     working_dir: /app
     command: sh -c "npm install --omit=dev && npm run build && npm start -- -H 0.0.0.0 -p 3100"
@@ -39,6 +39,6 @@ services:
       - ../../services/lpm:/app
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.lpm.rule=Host(`lpm.${DOMAIN_NAME}`)"
+      - "traefik.http.routers.lpm.rule=Host(`lpm.${DOMAIN_NAME:?}`)"
       - "traefik.http.routers.lpm.entrypoints=web"
       - "traefik.http.services.lpm.loadbalancer.server.port=3100"
