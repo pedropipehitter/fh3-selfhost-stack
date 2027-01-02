@@ -30,7 +30,7 @@ services:
   # Upgrade one minor version at a time (see README, "Updating").
   temporal:
     image: temporalio/server:1.33.0
-    restart: unless-stopped
+    restart: always
     depends_on:
       temporal-schema:
         condition: service_completed_successfully
@@ -71,7 +71,7 @@ services:
 
   temporal-ui:
     image: temporalio/ui:2.61.0
-    restart: unless-stopped
+    restart: always
     depends_on:
       temporal:
         condition: service_healthy

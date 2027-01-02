@@ -12,7 +12,7 @@ services:
 
   umami:
     image: ghcr.io/umami-software/umami:3.5.1
-    restart: unless-stopped
+    restart: always
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?}@postgres:5432/umami
       - APP_SECRET=${UMAMI_APP_SECRET:?}
@@ -27,7 +27,7 @@ services:
 
   shlink:
     image: shlinkio/shlink:5.2.1
-    restart: unless-stopped
+    restart: always
     environment:
       - DEFAULT_DOMAIN=go.${DOMAIN_NAME:?}
       - IS_HTTPS_ENABLED=true

@@ -15,7 +15,7 @@ services:
 
   n8n:
     build: ../../services/n8n
-    restart: unless-stopped
+    restart: always
     environment:
       - N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS=true
       - N8N_HOST=n8n.${DOMAIN_NAME:?}
